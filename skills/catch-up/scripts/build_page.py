@@ -4,59 +4,46 @@ import sys
 from pathlib import Path
 
 TEMPLATE = Path(__file__).resolve().parent.parent / "assets" / "template.html"
-TIERS = {"low", "med", "high"}
-EVIDENCE_KINDS = {"ok", "gap", "bad"}
+DECISION_FIELDS = ("repo", "number", "url", "title", "what", "why", "question", "recommendation")
+LISTS = ("decisions", "people", "yours", "done", "waitingAuthors", "waitingChecks", "errors")
 
 
 def fail(msg):
     sys.exit(f"build_page: {msg}")
 
 
+def check_url(where, row):
+    if not str(row.get("url", "")).startswith("https://github.com/"):
+        fail(f"{where}: url must start with https://github.com/")
+
+
 def check(data):
     meta = data.get("meta") or fail("missing meta")
-    for key in ("project", "date", "repoUrl"):
+    for key in ("date", "scope"):
         if not meta.get(key):
             fail(f"meta.{key} is required")
-    feature_ids = set()
-    for f in data.get("features", []):
-        for key in ("id", "name", "tier", "plain", "verdict", "prs"):
-            if key not in f:
-                fail(f"feature {f.get('id', '?')}: {key} is required")
-        if f["tier"] not in TIERS:
-            fail(f"feature {f['id']}: tier must be one of {sorted(TIERS)}")
-        if f["id"] in feature_ids:
-            fail(f"duplicate feature id {f['id']}")
-        feature_ids.add(f["id"])
-        bg = f.get("background")
-        if bg:
-            for key in ("need", "today", "origin", "why"):
-                if not bg.get(key):
-                    fail(f"feature {f['id']}: background.{key} is required")
-        for ev in f.get("evidence", []):
-            if len(ev) != 3 or ev[0] not in EVIDENCE_KINDS:
-                fail(f"feature {f['id']}: evidence rows are [ok|gap|bad, title, detail]")
-        for t in f.get("tests", []):
-            if len(t) != 3:
-                fail(f"feature {f['id']}: test rows are [promise, test name or null, covered bool]")
-    seen = set()
-    for d in data.get("decisions", []):
-        for key in ("id", "title", "tier", "context", "question", "rec", "options"):
-            if key not in d:
-                fail(f"decision {d.get('id', '?')}: {key} is required")
-        if d["id"] in seen:
-            fail(f"duplicate decision id {d['id']}")
-        seen.add(d["id"])
-        if d.get("feature") and d["feature"] not in feature_ids:
-            fail(f"decision {d['id']}: feature {d['feature']} does not exist")
+    for name in LISTS:
+        data.setdefault(name, [])
+        if not isinstance(data[name], list):
+            fail(f"{name} must be a list")
+    for d in data["decisions"]:
+        for key in DECISION_FIELDS:
+            if d.get(key) in (None, ""):
+                fail(f"decision {d.get('repo', '?')}#{d.get('number', '?')}: {key} is required")
+        check_url(f"decision {d['repo']}#{d['number']}", d)
+    for name in ("yours", "done", "waitingAuthors", "waitingChecks"):
+        for row in data[name]:
+            check_url(f"{name} {row.get('repo', '?')}#{row.get('number', '?')}", row)
 
 
 def main():
     if len(sys.argv) != 3:
         fail("usage: build_page.py <data.json> <out.html>")
-    data = json.loads(Path(sys.argv[1]).read_text())
+    data = json.loads(Path(sys.argv[1]).expanduser().read_text())
     check(data)
-    payload = json.dumps(data, ensure_ascii=False).replace("</", "<\\/")
-    title = f"{data['meta']['project']} catch-up"
+    payload = json.dumps(data, ensure_ascii=False).replace("</", "<\\/").replace("<!--", "<\\!--")
+    scope = data["meta"]["scope"]
+    title = "PR catch-up" if scope == "all" else f"{scope} catch-up"
     html = TEMPLATE.read_text().replace("__TITLE__", title).replace("__DATA__", payload)
     out = Path(sys.argv[2]).expanduser()
     out.parent.mkdir(parents=True, exist_ok=True)

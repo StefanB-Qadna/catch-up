@@ -3,7 +3,8 @@ set -euo pipefail
 
 repo="StefanB-Qadna/catch-up"
 ref="${CATCH_UP_REF:-main}"
-dest="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills/catch-up"
+base="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+dest="$base/skills/catch-up"
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
@@ -15,4 +16,6 @@ src="$(find "$tmp" -mindepth 3 -maxdepth 3 -type d -path '*/skills/catch-up')"
 mkdir -p "$(dirname "$dest")"
 rm -rf "$dest"
 cp -R "$src" "$dest"
+mkdir -p "$base/agents"
+cp "$src/../../agents/pr-reviewer.md" "$base/agents/pr-reviewer.md"
 echo "Installed /catch-up to $dest. Restart Claude Code to load it."
